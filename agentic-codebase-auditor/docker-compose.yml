@@ -1,0 +1,41 @@
+services:
+  pgvector-db:
+    image: pgvector/pgvector:pg16
+    container_name: auditor-pgvector
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-codebase_auditor}
+      POSTGRES_USER: ${POSTGRES_USER:-auditor_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_local_only}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgvector_data:/var/lib/postgresql/data
+      - ./sql/01_init_pgvector.sql:/docker-entrypoint-initdb.d/01_init_pgvector.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-auditor_app} -d $${POSTGRES_DB:-codebase_auditor}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  auditor-mcp:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: auditor-mcp-service
+    depends_on:
+      pgvector-db:
+        condition: service_healthy
+    environment:
+      AUDITOR_VECTOR_BACKEND: postgres
+      POSTGRES_HOST: pgvector-db
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-codebase_auditor}
+      POSTGRES_USER: ${POSTGRES_USER:-auditor_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_local_only}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      AUDITOR_REASONER_MODE: ${AUDITOR_REASONER_MODE:-auto}
+    command: ["audit", "--repo", "/app/examples/vulnerable_service", "--query", "Audit authentication, SQL queries, and file download endpoints for IDOR, SQLi, and path traversal"]
+
+volumes:
+  pgvector_data:
